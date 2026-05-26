@@ -387,11 +387,25 @@ export function useProctoring(config: ProctoringConfig) {
     // CSS: disable text selection, pointer events on non-test elements
     document.body.classList.add("proctored-test");
 
-    // Override clipboard API
-    const origWrite = navigator.clipboard?.writeText?.bind(navigator.clipboard);
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText = async () => {};
-      navigator.clipboard.write = async () => {};
+    // Override clipboard API (save originals and guard with try/catch)
+    const origWriteText = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+    const origWrite = navigator.clipboard?.write?.bind(navigator.clipboard);
+    try {
+      if (navigator.clipboard) {
+        try {
+          // some browsers expose clipboard functions as non-writable; guard assignment
+          (navigator.clipboard as any).writeText = async () => {};
+        } catch (e) {
+          // ignore - cannot override in this environment
+        }
+        try {
+          (navigator.clipboard as any).write = async () => {};
+        } catch (e) {
+          // ignore
+        }
+      }
+    } catch (e) {
+      // ignore any unexpected errors while attempting to patch clipboard
     }
 
     return () => {
@@ -408,9 +422,18 @@ export function useProctoring(config: ProctoringConfig) {
       window.removeEventListener("resize", handleResize);
       document.body.classList.remove("proctored-test");
       if (graceTimerRef.current) clearInterval(graceTimerRef.current);
-      // Restore clipboard API
-      if (navigator.clipboard && origWrite) {
-        navigator.clipboard.writeText = origWrite;
+      // Restore clipboard API (restore both saved references if available)
+      try {
+        if (navigator.clipboard) {
+          if (origWriteText) {
+            try { (navigator.clipboard as any).writeText = origWriteText; } catch (e) {}
+          }
+          if (origWrite) {
+            try { (navigator.clipboard as any).write = origWrite; } catch (e) {}
+          }
+        }
+      } catch (e) {
+        // ignore
       }
     };
   }, [enabled, maxTabSwitches, syncState, pushWarning, checkThresholds, startGracePeriod, clearGracePeriod]);
